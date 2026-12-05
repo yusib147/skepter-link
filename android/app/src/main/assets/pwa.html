@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skepter Link — PWA</title>
+<style>
+  body { font-family: -apple-system, sans-serif; background: #010d1b; color: #fff; margin: 0; padding: 16px; }
+  h1 { color: #e8b84b; font-size: 22px; }
+  .card { background: #0a1a2e; border-radius: 10px; padding: 14px; margin: 12px 0; }
+  button { background: #e8b84b; color: #010d1b; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 16px; margin: 4px 0; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #335; background: #12263f; color: #fff; font-size: 16px; margin: 4px 0; }
+  a { color: #0a84ff; }
+  .warn { color: #e8b84b; font-size: 13px; }
+  .small { font-size: 13px; color: #bbb; }
+</style>
+</head>
+<body>
+<h1>Skepter Link</h1>
+<p class="small">Served by the OPPO over local Wi-Fi. No install, no account, no cloud.</p>
+
+<div class="card">
+  <h2>What this page CANNOT do</h2>
+  <p class="warn">Notifications and battery never work from this page. iOS Safari has no Web Bluetooth, no background sync and no battery API. Ring only works while this page is open. For notifications, install the native iOS app.</p>
+</div>
+
+<div class="card">
+  <h2>Files</h2>
+  <p>Send a file to the OPPO:</p>
+  <form id="uploadForm">
+    <input type="file" id="fileInput" required>
+    <input type="password" id="pin" placeholder="Pairing PIN (shown in the Android app)">
+    <button type="submit">Upload file</button>
+  </form>
+  <p id="uploadStatus"></p>
+  <p>Files on the OPPO:</p>
+  <ul id="fileList"></ul>
+</div>
+
+<div class="card">
+  <h2>Send a link</h2>
+  <input type="url" id="linkUrl" placeholder="https://…">
+  <button onclick="sendLink()">Send link</button>
+  <p id="linkStatus"></p>
+</div>
+
+<div class="card">
+  <h2>Send a note</h2>
+  <textarea id="noteText" rows="3" placeholder="Note text"></textarea>
+  <button onclick="sendNote()">Send note</button>
+  <p id="noteStatus"></p>
+</div>
+
+<div class="card">
+  <h2>Clipboard (manual)</h2>
+  <p class="small">Plain HTTP has no navigator.clipboard. Copy from the box below with the button (tap + select-all works in Safari).</p>
+  <textarea id="clipText" rows="3" placeholder="Paste text here to copy it"></textarea>
+  <button onclick="copyClip()">Copy</button>
+  <button onclick="sendClip()">Send clipboard to OPPO</button>
+  <p id="clipStatus"></p>
+</div>
+
+<div class="card">
+  <h2>Find my phone</h2>
+  <button onclick="ring()">Ring the OPPO</button>
+  <p class="small">Plays a sound on the OPPO. Works only while the OPPO app is running.</p>
+  <p id="ringStatus"></p>
+</div>
+
+<script>
+function pin() { return document.getElementById('pin').value || ''; }
+
+function loadFiles() {
+  fetch('/files').then(function (r) { return r.json(); }).then(function (list) {
+    var ul = document.getElementById('fileList');
+    ul.innerHTML = '';
+    list.forEach(function (f) {
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '/files/' + encodeURIComponent(f.name);
+      a.textContent = f.name + ' (' + Math.round(f.size / 1024) + ' KB)';
+      li.appendChild(a);
+      ul.appendChild(li);
+    });
+  }).catch(function () {});
+}
+loadFiles();
+
+document.getElementById('uploadForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var file = document.getElementById('fileInput').files[0];
+  if (!file) return;
+  fetch('/files', {
+    method: 'POST',
+    headers: { 'X-Filename': encodeURIComponent(file.name), 'X-Skepter-Pin': pin() },
+    body: file
+  }).then(function (r) {
+    document.getElementById('uploadStatus').textContent = r.ok ? 'Uploaded: ' + file.name : 'Upload failed (HTTP ' + r.status + '). Check the PIN.';
+    loadFiles();
+  }).catch(function (err) {
+    document.getElementById('uploadStatus').textContent = 'Upload failed: ' + err;
+  });
+});
+
+function sendLink() {
+  var url = document.getElementById('linkUrl').value;
+  if (!url) return;
+  fetch('/link', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Skepter-Pin': pin() }, body: JSON.stringify({ url: url }) })
+    .then(function (r) { document.getElementById('linkStatus').textContent = r.ok ? 'Sent.' : 'Failed (HTTP ' + r.status + '). Check the PIN.'; });
+}
+
+function sendNote() {
+  var text = document.getElementById('noteText').value;
+  if (!text) return;
+  fetch('/note', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Skepter-Pin': pin() }, body: JSON.stringify({ text: text }) })
+    .then(function (r) { document.getElementById('noteStatus').textContent = r.ok ? 'Sent.' : 'Failed (HTTP ' + r.status + '). Check the PIN.'; });
+}
+
+function copyClip() {
+  var ta = document.getElementById('clipText');
+  ta.focus();
+  ta.select();
+  try { document.execCommand('copy'); document.getElementById('clipStatus').textContent = 'Copied.'; }
+  catch (e) { document.getElementById('clipStatus').textContent = 'Copy failed — long-press the text and choose Copy.'; }
+}
+
+function sendClip() {
+  var text = document.getElementById('clipText').value;
+  if (!text) return;
+  fetch('/clipboard', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Skepter-Pin': pin() }, body: JSON.stringify({ text: text }) })
+    .then(function (r) { document.getElementById('clipStatus').textContent = r.ok ? 'Sent.' : 'Failed (HTTP ' + r.status + '). Check the PIN.'; });
+}
+
+function ring() {
+  fetch('/ring', { method: 'POST', headers: { 'X-Skepter-Pin': pin() } })
+    .then(function (r) { document.getElementById('ringStatus').textContent = r.ok ? 'Ring sent.' : 'Failed (HTTP ' + r.status + '). Check the PIN.'; });
+}
+</script>
+</body>
+</html>
